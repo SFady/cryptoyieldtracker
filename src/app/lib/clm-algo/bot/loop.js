@@ -865,6 +865,8 @@ async function runCollect(base, price, targetRatio = 0.5, closeReason = null, ra
       } catch (e) { out[`step${step}Error`] = e.message; }
     }
     out.aeroSplit = { skipped: 'kept_as_aero' };
+    // AERO du cycle (earned × prix, lu avant le claim) → fees_usdc à la fermeture
+    feesCollected = Number(out.step1?.aeroUsd) > 0 ? Number(out.step1.aeroUsd) : 0;
   } else {
     // Garde-fou largeur : pas de retrait AERO sur ce rebalance, juste un redimensionnement de la
     // position — on laisse l'AERO continuer à courir sur le gauge jusqu'au prochain claim.

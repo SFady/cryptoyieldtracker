@@ -217,6 +217,22 @@ async function handleStep1(poolNum) {
     const usdcBefore = await readBal(USDC, wallet.address).catch(() => 0n);
     const wethBefore = await readBal(WETH, wallet.address).catch(() => 0n);
 
+    // AERO en attente (earned × prix) juste avant le claim = AERO du cycle, enregistré en fees_usdc
+    // à la fermeture (75 % affichés dans Fees et ajoutés au gain sur la page Résultats). Isolé :
+    // une erreur ici ne doit jamais bloquer le claim ni la fermeture.
+    let aeroUsd = 0;
+    try {
+      const eHex = await ethCall(gaugeAddr, GAUGE_IFACE.encodeFunctionData("earned", [wallet.address, [tokenId]]));
+      const [earned] = GAUGE_IFACE.decodeFunctionResult("earned", eHex);
+      const rHex = await ethCall(AERO_USDC_POOL_V2, V2_GET_RESERVES_IFACE.encodeFunctionData("getReserves", []));
+      const [r0, r1] = V2_GET_RESERVES_IFACE.decodeFunctionResult("getReserves", rHex);
+      const price = Number(r1) / 1e6 / (Number(r0) / 1e18);
+      const usd = (Number(earned) / 1e18) * price;
+      if (Number.isFinite(usd) && usd > 0) aeroUsd = parseFloat(usd.toFixed(6));
+    } catch (e) {
+      console.log(`[collectFees step1 earned] ${e.message ?? e}`);
+    }
+
     // Appel claimEmissions inconditionnellement (23/10, remplace getReward) — si la position n'est
     // pas stakée, la tx échoue et on log sans bloquer la suite.
     try {
@@ -238,6 +254,7 @@ async function handleStep1(poolNum) {
       nftInWallet: false,
       wethBefore:  wethBefore.toString(),
       usdcBefore:  usdcBefore.toString(),
+      aeroUsd,
     });
   } catch (e) {
     const msg = e.message ?? String(e);
