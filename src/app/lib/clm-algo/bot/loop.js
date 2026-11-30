@@ -1314,7 +1314,9 @@ export async function botLoop({ base, price }) {
           : Promise.resolve();
 
         // Passage ×3 → ×2 après T1_H heures (échelle de reprise après sortie basse uniquement).
-        if (!perm && curStage === 0) {
+        // Ignoré quand MUL0 === MUL1 (x1 partout, 30/11) : le passage d'étape ne change rien à la
+        // largeur cible et provoquait un rebalance inutile toutes les 6 h ; seul ROLL_PT déclenche.
+        if (!perm && curStage === 0 && LOW_LADDER.MUL0 !== LOW_LADDER.MUL1) {
           const ladAgeH = (Date.now() - (ladder.since ?? 0)) / 3.6e6;
           if (ladAgeH >= LOW_LADDER.T1_H) {
             const widthL = Math.max(p24h5, LOW_LADDER.FLOOR) * LOW_LADDER.MUL1;
