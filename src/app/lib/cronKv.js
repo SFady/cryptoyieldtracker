@@ -46,11 +46,11 @@ export const LOW_BLOCK = {
 // 30/11 : rebalance sans swap à ±ROLL_PT du p24h vs référence (range/multiple) ; la Règle 5 est supprimée.
 export const LOW_LADDER = {
   KEY:   "p2_low_ladder",       // { since: ms, stage: 0|1|2 } — supprimé à la prochaine sortie ou au 1er resserrage de la Règle 5
-  MUL0:  3,
-  MUL1:  2,
+  MUL0:  1,                     // 30/11 : x1 partout (backtest AERO recalibré 3,6 $/j) ; avant : 3
+  MUL1:  1,                     // avant : 2
   T1_H:  6,
   FLOOR: 1,                     // plancher de largeur (30/11) : range = max(p24h, FLOOR) × multiple
-  MULH:  2,                     // multiple après sortie haute (échelle permanente)
+  MULH:  1,                     // multiple après sortie haute (échelle permanente) ; avant : 2
   ROLL_PT: 1,                   // pendant x3/x2 : resserrage si le p24h baisse de 1 point vs la référence (sans swap)
 };
 
