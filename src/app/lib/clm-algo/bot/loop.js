@@ -1104,7 +1104,7 @@ function collectClosedOk(c) {
 // Largeur de réouverture d'un rééquilibrage (Règles 2/3) : 2 x percentile (plancher 1,5% avant
 // doublement), quelle que soit la durée du cycle précédent. La Règle 5 resserre ensuite à 4h.
 function rebalanceWidth(p24h) {
-  return Math.max(p24h, 1.5) * 2;
+  return Math.max(p24h, LOW_LADDER.FLOOR) * 2;
 }
 
 /**
@@ -1277,109 +1277,80 @@ export async function botLoop({ base, price }) {
     // Ratio hors des deux zones → reset compteur
     if (oorCountRaw) { await kv.del('p2_oor_count').catch(() => {}); await kv.del('p2_oor_low').catch(() => {}); }
 
-    // Règle 5 : le range actuel est devenu trop large par rapport à la volatilité réelle (percentile24h
-    // tombé à au moins 1pt sous la largeur actuelle) → resserre directement à range_percentile, SANS
-    // swap (garde les proportions WETH/USDC actuelles de la position). Vérifiée à chaque tick, pas de
-    // confirmation sur plusieurs ticks (le percentile24h est déjà une moyenne glissante sur 24h, donc
-    // peu sujet au bruit instantané, contrairement au prix/ratio). Plancher 1,5% comme les autres règles.
+    // Rebalance sans swap (30/11) : à chaque tick, si le percentile24h s'écarte d'au moins ROLL_PT point(s)
+    // de la référence (= range actuel / multiple en cours), dans un sens ou dans l'autre, on re-cale le range
+    // à max(p24h, plancher) × multiple, SANS swap (mêmes proportions WETH/USDC). Le multiple est celui de
+    // l'échelle : après une sortie basse ×3 pendant T1_H heures puis ×2 ; après une sortie haute ×2 en
+    // permanence (échelle « perm »). Sans clé d'échelle (démarrage manuel), on se comporte comme ×2 permanent.
+    // La Règle 5 (shrink en moitié haute) est supprimée : ce rebalance la remplace.
     if (!isNaN(rMin) && !isNaN(rMax)) {
       const rangePctActuel5 = (rMax - rMin) / rMin * 100;
       const pctData5        = await getPercentileRange();
       const p24h5           = pctData5 && pctData5.cnt >= 10 && pctData5.p05 > 0
         ? (pctData5.p95 - pctData5.p05) / pctData5.p05 * 100
         : null;
-      // Marge de 0,1pt au-dessus du plancher (1,5%) : le range réel on-chain après un shrink au
-      // plancher n'atterrit jamais exactement à 1,50% (arrondi aux ticks du pool — observé à 1,51%
-      // dans les faits), donc un seuil strict à 1,5% ne protégeait pas contre la boucle inutile
-      // shrink → 1,51% → re-déclenche → shrink → 1,51% → ... (11/10).
-      const age5 = positionAgeHours(lpState);
-      // Shrink seulement si le prix est dans la moitié haute du range (prix linéaire entre rMin et rMax).
       const upperHalf5 = rMax > rMin && price > 0 && (price - rMin) / (rMax - rMin) > 0.5;
+      const MIN_DIFF_PT = 0.05; // évite un rebalance « à vide » si la largeur cible = la largeur actuelle
 
-      // Échelle après reprise de blocage (12/11) : x3 → x2 à T1_H → x1 à T2_H (depuis la reprise).
-      // Resserrement SANS swap (garde les proportions), comme la Règle 5, sans condition de moitié haute.
       const ladder = await kv.get(LOW_LADDER.KEY).catch(() => null);
+      const perm   = !ladder || !!ladder.perm;
       // Diagnostic (visible dans botMetrics / debug-kv) : état de l'échelle à chaque tick.
       result.ladderDiag = !ladder ? 'absent' : {
         stage: ladder.stage ?? 0,
+        perm,
         ref: ladder.refP24h ?? null,
         ageH: parseFloat(((Date.now() - (ladder.since ?? 0)) / 3.6e6).toFixed(1)),
         p24h: p24h5 !== null ? parseFloat(p24h5.toFixed(2)) : null,
         range: parseFloat(rangePctActuel5.toFixed(2)),
         upperHalf: upperHalf5,
       };
-      if (ladder && p24h5 !== null) {
-        const ladAgeH = (Date.now() - (ladder.since ?? 0)) / 3.6e6;
-        const stage   = ladder.stage ?? 0;
-        const next    = (stage < 2 && ladAgeH >= LOW_LADDER.T2_H) ? 2 : (stage < 1 && ladAgeH >= LOW_LADDER.T1_H ? 1 : 0);
-        let curStage = stage, curRef = ladder.refP24h ?? null, ladderEnded = false;
-        // Passage en x1 (étape 2) seulement si le prix est dans la moitié haute du range ; sinon on attend
-        // (l'étape n'est pas validée, elle sera retentée aux ticks suivants).
-        if (next > 0 && (next !== 2 || upperHalf5)) {
-          const widthL = Math.max(p24h5, 1.5) * (next === 2 ? 1 : LOW_LADDER.MUL1);
-          const newLadder = { since: ladder.since, stage: next, refP24h: p24h5 };
-          curStage = next; curRef = p24h5; ladderEnded = next === 2;
-          // Étape x1 atteinte = échelle terminée : on supprime la clé, le shrink de la Règle 5 repasse à 4 h.
-          const saveLadder = () => next === 2
-            ? kv.del(LOW_LADDER.KEY).catch(() => {})
-            : kv.set(LOW_LADDER.KEY, newLadder, { ex: 72 * 3600 }).catch(() => {});
-          if (rangePctActuel5 > 1.6 && rangePctActuel5 - widthL > 1) {
-            result.action          = 'ladder_shrink';
-            result.ladderStage     = next;
-            result.rangePctActuel  = parseFloat(rangePctActuel5.toFixed(2));
-            result.percentileRange = parseFloat(p24h5.toFixed(2));
-            result.newRangePct     = parseFloat(widthL.toFixed(2));
-            result.collect = await runCollect(base, price, 0.5, 'width_shrink_rebalance', 1, true, widthL, true, false, 'width_shrink_25pct');
-            if (collectClosedOk(result.collect)) await saveLadder();
-            await logBotTick(kv, result);
-            return result;
-          }
-          // Range déjà assez étroit : on passe simplement à l'étape suivante.
-          await saveLadder();
-        }
-        // Pendant le x3 / x2 : si le p24h a baissé d'au moins ROLL_PT point(s) depuis la référence
-        // (ouverture de l'échelle ou dernier resserrage), on resserre au multiple en cours, sans swap
-        // (mêmes proportions WETH/USDC). Pas de ré-élargissement si le p24h remonte.
-        if (!ladderEnded) {
-          const ladderKeep = { since: ladder.since, stage: curStage, refP24h: p24h5 };
-          // Référence = range actuel / multiple en cours, recalculée à chaque tick : après chaque
-          // resserrage d'échelle, range = multiple × p24h, donc c'est le p24h du dernier palier.
-          // Plus fiable que la valeur stockée dans Redis (ancienne échelle, valeur incohérente).
-          if (Number.isFinite(rangePctActuel5)) {
-            curRef = rangePctActuel5 / (curStage === 0 ? LOW_LADDER.MUL0 : LOW_LADDER.MUL1);
-            if (result.ladderDiag && typeof result.ladderDiag === 'object') result.ladderDiag.refUsed = parseFloat(curRef.toFixed(2));
-          }
-          if (curRef === null) {
-            await kv.set(LOW_LADDER.KEY, ladderKeep, { ex: 72 * 3600 }).catch(() => {});
-          } else if (p24h5 <= curRef - LOW_LADDER.ROLL_PT) {
-            const widthR = Math.max(p24h5, 1.5) * (curStage === 0 ? LOW_LADDER.MUL0 : LOW_LADDER.MUL1);
-            if (rangePctActuel5 > 1.6 && rangePctActuel5 > widthR) {
-              result.action          = 'ladder_rolldown';
-              result.ladderStage     = curStage;
+      if (p24h5 !== null && Number.isFinite(rangePctActuel5)) {
+        let curStage = perm ? 1 : (ladder.stage ?? 0);
+        const ladderBase = ladder ? { since: ladder.since, perm: !!ladder.perm } : null;
+        const keepLadder = () => ladderBase
+          ? kv.set(LOW_LADDER.KEY, { ...ladderBase, stage: curStage, refP24h: p24h5 }, { ex: 72 * 3600 }).catch(() => {})
+          : Promise.resolve();
+
+        // Passage ×3 → ×2 après T1_H heures (échelle de reprise après sortie basse uniquement).
+        if (!perm && curStage === 0) {
+          const ladAgeH = (Date.now() - (ladder.since ?? 0)) / 3.6e6;
+          if (ladAgeH >= LOW_LADDER.T1_H) {
+            const widthL = Math.max(p24h5, LOW_LADDER.FLOOR) * LOW_LADDER.MUL1;
+            curStage = 1;
+            if (Math.abs(rangePctActuel5 - widthL) > MIN_DIFF_PT) {
+              result.action          = 'ladder_shrink';
+              result.ladderStage     = 1;
               result.rangePctActuel  = parseFloat(rangePctActuel5.toFixed(2));
               result.percentileRange = parseFloat(p24h5.toFixed(2));
-              result.newRangePct     = parseFloat(widthR.toFixed(2));
-              result.collect = await runCollect(base, price, 0.5, 'width_shrink_rebalance', 1, true, widthR, true, false, 'width_shrink_25pct');
-              if (collectClosedOk(result.collect)) await kv.set(LOW_LADDER.KEY, ladderKeep, { ex: 72 * 3600 }).catch(() => {});
+              result.newRangePct     = parseFloat(widthL.toFixed(2));
+              result.collect = await runCollect(base, price, 0.5, 'width_shrink_rebalance', 1, true, widthL, true, false, 'width_shrink_25pct');
+              if (collectClosedOk(result.collect)) await keepLadder();
               await logBotTick(kv, result);
               return result;
             }
-            await kv.set(LOW_LADDER.KEY, ladderKeep, { ex: 72 * 3600 }).catch(() => {});
+            // Range déjà au bon niveau : on passe simplement à l'étape ×2.
+            await keepLadder();
           }
         }
-      }
-      // Tant que l'échelle est active, le resserrage de la Règle 5 attend SHRINK_MIN_AGE_H de position.
-      const minAge5 = ladder ? LOW_LADDER.SHRINK_MIN_AGE_H : MIN_CYCLE_HOURS;
-      if (p24h5 !== null && rangePctActuel5 > 1.6 && rangePctActuel5 - p24h5 > 1 && (age5 === null || age5 >= minAge5) && upperHalf5) {
-        const width5 = Math.max(p24h5, 1.5);
-        result.action          = 'width_shrink_rebalance';
-        result.rangePctActuel  = parseFloat(rangePctActuel5.toFixed(2));
-        result.percentileRange = parseFloat(p24h5.toFixed(2));
-        result.newRangePct     = parseFloat(width5.toFixed(2));
-        result.collect = await runCollect(base, price, 0.5, 'width_shrink_rebalance', 1, true, width5, true, false, 'width_shrink_25pct');
-        if (collectClosedOk(result.collect)) await kv.del(LOW_LADDER.KEY).catch(() => {});
-        await logBotTick(kv, result);
-        return result;
+
+        // Rebalance ±ROLL_PT vs la référence, au multiple en cours.
+        const mult   = curStage === 0 ? LOW_LADDER.MUL0 : LOW_LADDER.MUL1;
+        const curRef = rangePctActuel5 / mult;
+        if (result.ladderDiag && typeof result.ladderDiag === 'object') result.ladderDiag.refUsed = parseFloat(curRef.toFixed(2));
+        if (Math.abs(p24h5 - curRef) >= LOW_LADDER.ROLL_PT) {
+          const widthR = Math.max(p24h5, LOW_LADDER.FLOOR) * mult;
+          if (Math.abs(rangePctActuel5 - widthR) > MIN_DIFF_PT) {
+            result.action          = 'ladder_rolldown';
+            result.ladderStage     = curStage;
+            result.rangePctActuel  = parseFloat(rangePctActuel5.toFixed(2));
+            result.percentileRange = parseFloat(p24h5.toFixed(2));
+            result.newRangePct     = parseFloat(widthR.toFixed(2));
+            result.collect = await runCollect(base, price, 0.5, 'width_shrink_rebalance', 1, true, widthR, true, false, 'width_shrink_25pct');
+            if (collectClosedOk(result.collect)) await keepLadder();
+            await logBotTick(kv, result);
+            return result;
+          }
+        }
       }
     }
   }
@@ -1458,7 +1429,7 @@ export async function botLoop({ base, price }) {
         ? (pctDataB.p95 - pctDataB.p05) / pctDataB.p05 * 100
         : null;
       // 12/11 : reprise en x3 (échelle x3 → x2 → x1, voir LOW_LADDER et Règle 5).
-      const widthB = Math.max(p24hB, 1.5) * LOW_LADDER.MUL0;
+      const widthB = Math.max(p24hB, LOW_LADDER.FLOOR) * LOW_LADDER.MUL0;
       result.autoStart = await autoStart({ base, price, targetRatio: 0.5, explicitRangePct: widthB });
       if (!result.autoStart.skipped && !result.autoStart.error) {
         await kv.set(LOW_LADDER.KEY, { since: Date.now(), stage: 0, refP24h: p24hB }, { ex: 72 * 3600 }).catch(() => {});
@@ -1497,10 +1468,11 @@ export async function botLoop({ base, price }) {
       const p24hH    = pctDataH && pctDataH.cnt >= 10 && pctDataH.p05 > 0
         ? (pctDataH.p95 - pctDataH.p05) / pctDataH.p05 * 100
         : null;
-      const widthH = Math.max(p24hH, 1.5); // ×1 — jamais élargie côté haut
+      const widthH = Math.max(p24hH, LOW_LADDER.FLOOR) * LOW_LADDER.MULH; // 30/11 : ×2 permanent côté haut
       result.autoStart = await autoStart({ base, price, targetRatio: 0.5, explicitRangePct: widthH });
       if (!result.autoStart.skipped && !result.autoStart.error) {
         await saveRangeAndLowTrigger(result, price);
+        await kv.set(LOW_LADDER.KEY, { since: Date.now(), stage: 1, perm: true, refP24h: p24hH }, { ex: 72 * 3600 }).catch(() => {});
         await kv.del(HIGH_BLOCK.KEY).catch(() => {});
         await kv.del('p2_pending_reopen').catch(() => {});
       }
@@ -1570,7 +1542,7 @@ export async function botLoop({ base, price }) {
       const p24h1    = pctData1 && pctData1.cnt >= 10 && pctData1.p05 > 0
         ? (pctData1.p95 - pctData1.p05) / pctData1.p05 * 100
         : null;
-      const width1   = Math.max(p24h1, 1.5);
+      const width1   = Math.max(p24h1, LOW_LADDER.FLOOR) * LOW_LADDER.MULH;
       result.autoStart = await autoStart({ base, price, targetRatio: keptRatio1, explicitRangePct: width1 });
       if (!result.autoStart.skipped && !result.autoStart.error) {
         await saveRangeAndLowTrigger(result, price);

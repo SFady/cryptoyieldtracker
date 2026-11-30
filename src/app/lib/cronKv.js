@@ -42,15 +42,15 @@ export const LOW_BLOCK = {
 };
 
 // Échelle de largeur après une reprise de blocage (12/11) : la position rouvre x3 la largeur normale,
-// passe à x2 après T1_H heures, puis à x1 après T2_H heures (depuis la reprise). Tant que l'échelle
-// est active, la Règle 5 (resserrage en moitié haute) attend SHRINK_MIN_AGE_H heures de position.
+// passe à x2 après T1_H heures (depuis la reprise) et y reste. Après une sortie haute : x2 permanent (perm).
+// 30/11 : rebalance sans swap à ±ROLL_PT du p24h vs référence (range/multiple) ; la Règle 5 est supprimée.
 export const LOW_LADDER = {
   KEY:   "p2_low_ladder",       // { since: ms, stage: 0|1|2 } — supprimé à la prochaine sortie ou au 1er resserrage de la Règle 5
   MUL0:  3,
   MUL1:  2,
   T1_H:  6,
-  T2_H:  24,
-  SHRINK_MIN_AGE_H: 24,
+  FLOOR: 1,                     // plancher de largeur (30/11) : range = max(p24h, FLOOR) × multiple
+  MULH:  2,                     // multiple après sortie haute (échelle permanente)
   ROLL_PT: 1,                   // pendant x3/x2 : resserrage si le p24h baisse de 1 point vs la référence (sans swap)
 };
 
