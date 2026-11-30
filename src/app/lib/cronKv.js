@@ -51,7 +51,7 @@ export const LOW_LADDER = {
   T1_H:  6,
   FLOOR: 1,                     // plancher de largeur (30/11) : range = max(p24h, FLOOR) × multiple
   MULH:  1,                     // multiple après sortie haute (échelle permanente) ; avant : 2
-  ROLL_PT: 1,                   // pendant x3/x2 : resserrage si le p24h baisse de 1 point vs la référence (sans swap)
+  ROLL_PT: 2,                   // rebalance sans swap si le p24h s'écarte de 2 points vs la référence ; avant : 1
 };
 
 // Plus bas prix CRON depuis `sinceMs` et son horodatage ({ price, ts }) ; null s'il y a trop peu de
