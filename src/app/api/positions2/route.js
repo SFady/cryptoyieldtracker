@@ -1,7 +1,7 @@
 import { ethers } from "ethers";
 import { neon }   from "@neondatabase/serverless";
 import { kv } from "@vercel/kv";
-import { getPercentileRange, getLastCronAt, readPositionsCache, writePositionsCache, writeP2Range, LOW_BLOCK, getRecentRangePct, getLowSince, getLastNPrices, HIGH_BLOCK, getHighSince } from "../../lib/cronKv";
+import { getPercentileRange, getLastCronAt, readPositionsCache, writePositionsCache, writeP2Range, LOW_BLOCK, LOW_LADDER, getRecentRangePct, getLowSince, getLastNPrices, HIGH_BLOCK, getHighSince } from "../../lib/cronKv";
 import { POOL_ADDRESS_2 as POOL, NFPM_ADDRESS as NFPM, GAUGE_ADDRESS_2, INITIAL_POOL2_VALUE, INITIAL_POOL2_WETH_PRICE, INITIAL_POOL2_WETH_SHARE } from "../../lib/config";
 
 export const runtime     = "nodejs";
@@ -301,9 +301,12 @@ async function readLowBlockInfo() {
       ? { since: block.since ?? null, swapped: block.swapped ?? null, rangePct: await getRecentRangePct(LOW_BLOCK.CALM_MIN), minH: LOW_BLOCK.MIN_H, calmPct: LOW_BLOCK.CALM_PCT, maxH: LOW_BLOCK.MAX_H,
           noNewLowMin: LOW_BLOCK.NO_NEW_LOW_MIN, lowPrice: lowSince ? lowSince.price : null, minSinceLow: lowSince ? Math.round((Date.now() - lowSince.ts) / 60000) : null }
       : null;
-    return { lowBlock, lowStreakAt: streak.length ? Math.max(...streak) : null, lowStreakWindowH: LOW_BLOCK.WINDOW_H };
+    // Multiplicateur de largeur en cours (30/11) : échelle permanente ou absente → x2 ; sinon x3 (stage 0) puis x2.
+    const ladder     = await kv.get(LOW_LADDER.KEY).catch(() => null);
+    const ladderMult = (!ladder || ladder.perm) ? LOW_LADDER.MUL1 : ((ladder.stage ?? 0) === 0 ? LOW_LADDER.MUL0 : LOW_LADDER.MUL1);
+    return { lowBlock, lowStreakAt: streak.length ? Math.max(...streak) : null, lowStreakWindowH: LOW_BLOCK.WINDOW_H, ladderMult };
   } catch (_) {
-    return { lowBlock: null, lowStreakAt: null, lowStreakWindowH: LOW_BLOCK.WINDOW_H };
+    return { lowBlock: null, lowStreakAt: null, lowStreakWindowH: LOW_BLOCK.WINDOW_H, ladderMult: null };
   }
 }
 

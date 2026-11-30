@@ -40,6 +40,7 @@ export default function ProfilePage() {
   const [ethPrice2, setEthPrice2] = useState(null);
   const [lowBlock2, setLowBlock2] = useState(null);
   const [lowStreakAt2, setLowStreakAt2] = useState(null);
+  const [ladderMult2, setLadderMult2] = useState(null);
   const [lowStreakWindowH2, setLowStreakWindowH2] = useState(24);
   const [highBlock2, setHighBlock2] = useState(null);
 
@@ -63,7 +64,7 @@ export default function ProfilePage() {
     if (SHOW_POOL2) {
       fetch("/api/positions2")
         .then((r) => r.json())
-        .then((d) => { if (d.error) throw new Error(d.error); setWalletShort2(d.walletShort ?? ""); setPos2(d.positions ?? []); setUsdcWallet2(d.usdcWallet ?? null); setEthPrice2(d.ethPrice ?? null); setWethWallet2(d.wethWallet ?? null); setWethWalletUSD2(d.wethWalletUSD ?? null); setEthWallet2(d.ethWallet ?? null); setEthWalletUSD2(d.ethWalletUSD ?? null); setAeroWallet2(d.aeroWallet ?? null); setAeroWalletUSD2(d.aeroWalletUSD ?? null); setPercentileRange2(d.percentileRangePct ?? null); setLastCronAt2(d.lastCronAt ?? null); setEdgeStreak2(d.edgeStreak ?? { zone: null, count: 0 }); setOorCount2(d.oorCount ?? 0); setOorLow2(d.oorLow ?? false); setWethRatio2(d.wethRatio ?? null); setOpeningTotal2(d.openingTotal ?? null); setOpeningLp2(d.openingLp ?? null); setAeroClockResetAt2(d.aeroClockResetAt ?? null); setInitialPoolValue2(d.initialPoolValue ?? null); setInitialWethPrice2(d.initialWethPrice ?? null); setInitialWethShare2(d.initialWethShare ?? null); setLowBlock2(d.lowBlock ?? null); setLowStreakAt2(d.lowStreakAt ?? null); setLowStreakWindowH2(d.lowStreakWindowH ?? 24); setHighBlock2(d.highBlock ?? null); })
+        .then((d) => { if (d.error) throw new Error(d.error); setWalletShort2(d.walletShort ?? ""); setPos2(d.positions ?? []); setUsdcWallet2(d.usdcWallet ?? null); setEthPrice2(d.ethPrice ?? null); setWethWallet2(d.wethWallet ?? null); setWethWalletUSD2(d.wethWalletUSD ?? null); setEthWallet2(d.ethWallet ?? null); setEthWalletUSD2(d.ethWalletUSD ?? null); setAeroWallet2(d.aeroWallet ?? null); setAeroWalletUSD2(d.aeroWalletUSD ?? null); setPercentileRange2(d.percentileRangePct ?? null); setLastCronAt2(d.lastCronAt ?? null); setEdgeStreak2(d.edgeStreak ?? { zone: null, count: 0 }); setOorCount2(d.oorCount ?? 0); setOorLow2(d.oorLow ?? false); setWethRatio2(d.wethRatio ?? null); setOpeningTotal2(d.openingTotal ?? null); setOpeningLp2(d.openingLp ?? null); setAeroClockResetAt2(d.aeroClockResetAt ?? null); setInitialPoolValue2(d.initialPoolValue ?? null); setInitialWethPrice2(d.initialWethPrice ?? null); setInitialWethShare2(d.initialWethShare ?? null); setLowBlock2(d.lowBlock ?? null); setLowStreakAt2(d.lowStreakAt ?? null); setLowStreakWindowH2(d.lowStreakWindowH ?? 24); setHighBlock2(d.highBlock ?? null); setLadderMult2(d.ladderMult ?? null); })
         .catch((e) => setError2(e.message))
         .finally(() => setLoading2(false));
     }
@@ -122,7 +123,7 @@ export default function ProfilePage() {
                   border: `1px solid ${pos2[0].isStaked ? "rgba(0,229,160,0.25)" : "rgba(255,159,74,0.25)"}`,
                   color: pos2[0].isStaked ? "#00e5a0" : "#ff9f4a",
                 }}>
-                  {pos2[0].isStaked ? "✓ Staké" : "⚠ Non-staké"}
+                  {pos2[0].isStaked ? "✓ Staké" : "⚠ Non-staké"}{ladderMult2 ? ` · x${ladderMult2}` : ""}
                 </span>
               )}
               {(() => {
