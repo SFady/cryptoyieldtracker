@@ -15,8 +15,8 @@ export async function GET() {
           FROM lp_events
           WHERE action1 = 'CREATE_OK'
             AND COALESCE(pool_num, 2) = 2
-            AND created_at >= '2026-11-03 00:00:00+01'
-            AND (closed_at IS NULL OR closed_at > '2026-11-03 00:00:00+01')
+            AND created_at >= '2026-12-01 00:00:00+01'
+            AND (closed_at IS NULL OR closed_at > '2026-12-01 00:00:00+01')
           ORDER BY id DESC
           LIMIT 200
         `;
@@ -26,8 +26,8 @@ export async function GET() {
           FROM lp_events
           WHERE action1 = 'CREATE_OK'
             AND COALESCE(pool_num, 2) = 2
-            AND created_at >= '2026-11-03 00:00:00+01'
-            AND (closed_at IS NULL OR closed_at > '2026-11-03 00:00:00+01')
+            AND created_at >= '2026-12-01 00:00:00+01'
+            AND (closed_at IS NULL OR closed_at > '2026-12-01 00:00:00+01')
           ORDER BY id DESC
           LIMIT 200
         `;
@@ -39,8 +39,8 @@ export async function GET() {
         FROM lp_events
         WHERE action1 = 'CREATE_OK'
           AND COALESCE(pool_num, 2) = 2
-          AND created_at >= '2026-11-03 00:00:00+01'
-          AND (closed_at IS NULL OR closed_at > '2026-11-03 00:00:00+01')
+          AND created_at >= '2026-12-01 00:00:00+01'
+          AND (closed_at IS NULL OR closed_at > '2026-12-01 00:00:00+01')
         ORDER BY id DESC
         LIMIT 200
       `;
