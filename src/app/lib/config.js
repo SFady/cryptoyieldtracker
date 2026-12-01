@@ -24,11 +24,11 @@ export const GAUGE_ADDRESS_2 = process.env.GAUGE_ADDRESS_2 ?? "0x46a9dCa72D78366
 // silencieusement sur POOL_ADDRESS, la pool 1 legacy, sans rapport).
 // Valeur initiale de la pool 2 (WETH/USDC) en $ : référence fixe pour un gain cumulé depuis le début.
 // Renvoyée par /api/positions2 (initialPoolValue) ; la valeur d'ouverture de chaque position reste inchangée.
-export const INITIAL_POOL2_VALUE = 600;
+export const INITIAL_POOL2_VALUE = 448.86;
 
 // Prix initial du WETH (en $) associé à cette valeur initiale de la pool 2 : référence fixe pour
 // comparer le prix actuel. Renvoyé par /api/positions2 (initialWethPrice).
-export const INITIAL_POOL2_WETH_PRICE = 2285;
+export const INITIAL_POOL2_WETH_PRICE = 1657.44;
 
 // Part de WETH dans la valeur initiale de la pool 2 (0.5 = départ à 50/50) : sert au repère « hold de la
 // même répartition » (part WETH × coef prix + part USDC). Renvoyé par /api/positions2 (initialWethShare).
