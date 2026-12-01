@@ -678,6 +678,13 @@ async function dailyAeroDistribution(base, price) {
     return { ...out, skipped: 'swap_failed' };
   }
 
+  // Ligne « AERO 6h » sur la page Résultats : USDC reçu du swap (avant complément gas et envoi des 25 %).
+  // Fees = 100 %, Gain = 75 % (calculés côté /api/results). Isolé : n'impacte jamais la distribution.
+  try {
+    const sqlDb = neon(process.env.DATABASE_URL);
+    await sqlDb`INSERT INTO lp_events (action1, pool_num, fees_usdc) VALUES ('DAILY_AERO', ${2}, ${bank})`;
+  } catch (_) {}
+
   // Retrait d'AERO sans fermeture de position (16/10) : remet à 0 le point de départ utilisé pour
   // calculer le %/mois affiché sur la page (voir profile/page.js, aeroClockResetAt) — sinon ce taux
   // se dilue sur toute la durée de vie de la position alors que l'AERO vient d'être vidé.
@@ -865,8 +872,6 @@ async function runCollect(base, price, targetRatio = 0.5, closeReason = null, ra
       } catch (e) { out[`step${step}Error`] = e.message; }
     }
     out.aeroSplit = { skipped: 'kept_as_aero' };
-    // AERO du cycle (earned × prix, lu avant le claim) → fees_usdc à la fermeture
-    feesCollected = Number(out.step1?.aeroUsd) > 0 ? Number(out.step1.aeroUsd) : 0;
   } else {
     // Garde-fou largeur : pas de retrait AERO sur ce rebalance, juste un redimensionnement de la
     // position — on laisse l'AERO continuer à courir sur le gauge jusqu'au prochain claim.

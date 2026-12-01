@@ -88,6 +88,7 @@ export async function GET() {
       return gap >= -60000 && gap <= 5 * 60000 ? parseFloat(next.weth_price) : null;
     };
 
+    const rowsById = Object.fromEntries(rows.map(r => [r.id, new Date(r.closed_at ?? r.created_at).getTime()]));
     const results = rows.map(r => {
       const before = r.total_at_open !== null ? parseFloat(r.total_at_open) : null;
       let after    = r.usdc_on_close !== null ? parseFloat(r.usdc_on_close) : null;
@@ -137,6 +138,37 @@ export async function GET() {
         rangePct: r.range_pct !== null ? parseFloat(r.range_pct) : null,
       };
     });
+
+    // Lignes « AERO 6h » : une par distribution quotidienne (événement DAILY_AERO). Ouverture = fermeture =
+    // heure de la collecte ; Fees = 100 % de l'USDC reçu du swap AERO, Gain = 75 % (25 % partent au wallet externe).
+    try {
+      const dailyRows = await sql`
+        SELECT id, fees_usdc, created_at
+        FROM lp_events
+        WHERE action1 = 'DAILY_AERO' AND COALESCE(pool_num, 2) = 2 AND fees_usdc IS NOT NULL
+          AND created_at >= '2026-12-01 00:00:00+01'
+        ORDER BY created_at DESC
+        LIMIT 200
+      `;
+      const fmt = (d) => new Date(d).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
+      for (const d of dailyRows) {
+        const fees = parseFloat(d.fees_usdc);
+        results.push({
+          id: `daily-${d.id}`, tokenId: null, poolNum: 2,
+          date: fmt(d.created_at), closedDate: fmt(d.created_at),
+          before: null, after: null,
+          aeroUsdc: fees, delta: parseFloat((fees * 0.75).toFixed(2)),
+          closeReason: 'daily_aero',
+          wethPriceAtOpen: null, wethPriceAtClose: null, wethPriceAtCloseApprox: false,
+          rangeMin: null, rangeMax: null, rangePct: null,
+          _t: new Date(d.created_at).getTime(),
+        });
+      }
+      if (dailyRows.length > 0) {
+        const tOf = (r) => r._t ?? (rowsById[r.id] ?? 0);
+        results.sort((a, b) => tOf(b) - tOf(a));
+      }
+    } catch (_) {}
 
     return Response.json({ results });
   } catch (e) {

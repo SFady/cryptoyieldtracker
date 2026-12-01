@@ -15,6 +15,7 @@ const REASON_LABELS = {
   range_rebalance_stale6h:  "Stale 6h",
   trend_shift_rebalance:    "Changement de tendance",
   low_recovery_rebalance:   "Reprise après sortie basse",
+  daily_aero:               "AERO 6h",
 };
 
 export default function ResultsPage() {
@@ -39,8 +40,8 @@ export default function ResultsPage() {
   }, []);
 
   const poolRows = results ?? [];
-  const closedRows = poolRows.filter(r => r.delta !== null);
-  const totalDelta  = closedRows.reduce((s, r) => s + r.delta, 0);
+  const closedRows = poolRows.filter(r => r.delta !== null && r.closeReason !== 'daily_aero');
+  const totalDelta  = poolRows.filter(r => r.delta !== null).reduce((s, r) => s + r.delta, 0);
   const pages    = Math.max(1, Math.ceil(poolRows.length / PAGE_SIZE));
   const pageRows = poolRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
