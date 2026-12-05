@@ -43,6 +43,7 @@ export default function ProfilePage() {
   const [ladderMult2, setLadderMult2] = useState(null);
   const [lowStreakWindowH2, setLowStreakWindowH2] = useState(24);
   const [highBlock2, setHighBlock2] = useState(null);
+  const [spreadInfo2, setSpreadInfo2] = useState(null);
 
   const [pos3, setPos3]          = useState(null);
   const [usdcWallet3, setUsdcWallet3] = useState(null);
@@ -64,7 +65,7 @@ export default function ProfilePage() {
     if (SHOW_POOL2) {
       fetch("/api/positions2")
         .then((r) => r.json())
-        .then((d) => { if (d.error) throw new Error(d.error); setWalletShort2(d.walletShort ?? ""); setPos2(d.positions ?? []); setUsdcWallet2(d.usdcWallet ?? null); setEthPrice2(d.ethPrice ?? null); setWethWallet2(d.wethWallet ?? null); setWethWalletUSD2(d.wethWalletUSD ?? null); setEthWallet2(d.ethWallet ?? null); setEthWalletUSD2(d.ethWalletUSD ?? null); setAeroWallet2(d.aeroWallet ?? null); setAeroWalletUSD2(d.aeroWalletUSD ?? null); setPercentileRange2(d.percentileRangePct ?? null); setLastCronAt2(d.lastCronAt ?? null); setEdgeStreak2(d.edgeStreak ?? { zone: null, count: 0 }); setOorCount2(d.oorCount ?? 0); setOorLow2(d.oorLow ?? false); setWethRatio2(d.wethRatio ?? null); setOpeningTotal2(d.openingTotal ?? null); setOpeningLp2(d.openingLp ?? null); setAeroClockResetAt2(d.aeroClockResetAt ?? null); setInitialPoolValue2(d.initialPoolValue ?? null); setInitialWethPrice2(d.initialWethPrice ?? null); setInitialWethShare2(d.initialWethShare ?? null); setLowBlock2(d.lowBlock ?? null); setLowStreakAt2(d.lowStreakAt ?? null); setLowStreakWindowH2(d.lowStreakWindowH ?? 24); setHighBlock2(d.highBlock ?? null); setLadderMult2(d.ladderMult ?? null); })
+        .then((d) => { if (d.error) throw new Error(d.error); setWalletShort2(d.walletShort ?? ""); setPos2(d.positions ?? []); setUsdcWallet2(d.usdcWallet ?? null); setEthPrice2(d.ethPrice ?? null); setWethWallet2(d.wethWallet ?? null); setWethWalletUSD2(d.wethWalletUSD ?? null); setEthWallet2(d.ethWallet ?? null); setEthWalletUSD2(d.ethWalletUSD ?? null); setAeroWallet2(d.aeroWallet ?? null); setAeroWalletUSD2(d.aeroWalletUSD ?? null); setPercentileRange2(d.percentileRangePct ?? null); setLastCronAt2(d.lastCronAt ?? null); setEdgeStreak2(d.edgeStreak ?? { zone: null, count: 0 }); setOorCount2(d.oorCount ?? 0); setOorLow2(d.oorLow ?? false); setWethRatio2(d.wethRatio ?? null); setOpeningTotal2(d.openingTotal ?? null); setOpeningLp2(d.openingLp ?? null); setAeroClockResetAt2(d.aeroClockResetAt ?? null); setInitialPoolValue2(d.initialPoolValue ?? null); setInitialWethPrice2(d.initialWethPrice ?? null); setInitialWethShare2(d.initialWethShare ?? null); setLowBlock2(d.lowBlock ?? null); setLowStreakAt2(d.lowStreakAt ?? null); setLowStreakWindowH2(d.lowStreakWindowH ?? 24); setHighBlock2(d.highBlock ?? null); setSpreadInfo2({ now: d.spreadNow ?? null, limit: d.spreadLimit ?? 1.5, wait: d.spreadWait ?? null }); setLadderMult2(d.ladderMult ?? null); })
         .catch((e) => setError2(e.message))
         .finally(() => setLoading2(false));
     }
@@ -196,6 +197,30 @@ export default function ProfilePage() {
                   <div>
                     Reprise quand : attente ≥ {highBlock2.minH} h {waitOk ? "✓" : "✗"} · sans nouveau plus haut depuis {highBlock2.noNewHighMin} min
                     {" "}(actuel : {sinceHighMin !== null ? fmtDur(sinceHighMin) : "—"}{highBlock2.highPrice != null ? `, plus haut ${highBlock2.highPrice.toFixed(2)}` : ""}) {calmOk ? "✓" : "✗"} — reprise forcée après {highBlock2.maxH} h
+                  </div>
+                </div>
+              );
+            })()}
+            {!lowBlock2 && !highBlock2 && pos2 && pos2.length === 0 && spreadInfo2 && spreadInfo2.now !== null && spreadInfo2.now > spreadInfo2.limit && (() => {
+              // Position fermée et marché agité : la Règle 1 attend que l'écart des 20 derniers prix repasse sous le seuil.
+              const w         = spreadInfo2.wait;
+              const waitedMin = w?.since ? Math.max(0, Math.round((Date.now() - w.since) / 60000)) : null;
+              const fmtDur    = (m) => m === null ? "—" : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+              const since     = w?.since ? new Date(w.since).toLocaleString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : null;
+              return (
+                <div style={{
+                  fontSize: "0.7rem", fontFamily: "monospace", lineHeight: 1.6,
+                  padding: "8px 12px", marginBottom: 10, borderRadius: 8,
+                  background: "rgba(255,159,74,0.08)", border: "1px solid rgba(255,159,74,0.4)", color: "#ffc48a",
+                }}>
+                  <div style={{ fontWeight: 700, color: "#ff9f4a" }}>⏳ Réouverture en attente — marché agité</div>
+                  <div>
+                    Écart des 20 derniers prix : {spreadInfo2.now.toFixed(2)} % (seuil {spreadInfo2.limit} %)
+                    {since ? ` · en attente depuis ${since} (${fmtDur(waitedMin)})` : ""}
+                    {ethPrice2 ? ` · ETH ${parseFloat(ethPrice2).toFixed(2)}` : ""}
+                  </div>
+                  <div>
+                    Reprise dès que l'écart repasse sous {spreadInfo2.limit} %{w?.highExit ? " — reprise forcée 10 min après une sortie haute" : ""}
                   </div>
                 </div>
               );

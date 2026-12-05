@@ -325,6 +325,25 @@ async function readHighBlockInfo() {
   }
 }
 
+// Attente de réouverture pour marché agité (05/12) : spread des 20 derniers prix, même calcul et même
+// seuil que la Règle 1 de loop.js. Affiché sur la page pools uniquement quand la position est fermée.
+const SPREAD_LIMIT = 1.5;
+async function readSpreadInfo() {
+  try {
+    const recent = await getLastNPrices(20);
+    let spreadNow = null;
+    if (recent.length >= 10) {
+      const minP = Math.min(...recent), maxP = Math.max(...recent);
+      spreadNow = parseFloat(((maxP - minP) / ((minP + maxP) / 2) * 100).toFixed(2));
+    }
+    const pending = await kv.get('p2_pending_reopen').catch(() => null);
+    const spreadWait = pending ? { since: pending.since ?? null, highExit: !!pending.highExit } : null;
+    return { spreadNow, spreadLimit: SPREAD_LIMIT, spreadWait };
+  } catch (_) {
+    return { spreadNow: null, spreadLimit: SPREAD_LIMIT, spreadWait: null };
+  }
+}
+
 // ── Handler ───────────────────────────────────────────────────────────────────
 
 export async function GET() {
@@ -358,7 +377,7 @@ export async function GET() {
       const lp = await getLastNPrices(1);
       if (lp[0] > 0) ethPriceC = lp[0].toFixed(2);
     }
-    return Response.json({ ...cached, ethPrice: ethPriceC, edgeStreak, hedgeFees, openingTotal, initialPoolValue: INITIAL_POOL2_VALUE, initialWethPrice: INITIAL_POOL2_WETH_PRICE, initialWethShare: INITIAL_POOL2_WETH_SHARE, openingLp, oorCount, oorLow, entryPrice, lowZoneHits, highZoneHits, wethRatio, aeroClockResetAt, botPaused, ...lowInfo, ...highInfo });
+    return Response.json({ ...cached, ethPrice: ethPriceC, edgeStreak, hedgeFees, openingTotal, initialPoolValue: INITIAL_POOL2_VALUE, initialWethPrice: INITIAL_POOL2_WETH_PRICE, initialWethShare: INITIAL_POOL2_WETH_SHARE, openingLp, oorCount, oorLow, entryPrice, lowZoneHits, highZoneHits, wethRatio, aeroClockResetAt, botPaused, ...lowInfo, ...highInfo, ...(await readSpreadInfo()) });
   }
 
   try {
@@ -470,7 +489,7 @@ export async function GET() {
       const data = { positions: [], usdcWallet, wethWallet, wethWalletUSD, ethWallet, ethWalletUSD, aeroWallet, aeroWalletUSD, walletShort, ethPrice };
       global._cytPos2Cache = { data };
       await writePositionsCache(2, data);
-      return Response.json({ ...data, ...(await readLowBlockInfo()) });
+      return Response.json({ ...data, ...(await readLowBlockInfo()), ...(await readHighBlockInfo()), ...(await readSpreadInfo()) });
     }
 
     // Rewards AERO en attente pour les positions stakées
@@ -660,7 +679,7 @@ export async function GET() {
     const data = { positions, usdcWallet, wethWallet, wethWalletUSD, ethWallet, ethWalletUSD, aeroWallet, aeroWalletUSD, percentileRangePct, transferHistory, lastCronAt, edgeStreak, walletShort, hedgeFees, openingTotal, initialPoolValue: INITIAL_POOL2_VALUE, initialWethPrice: INITIAL_POOL2_WETH_PRICE, initialWethShare: INITIAL_POOL2_WETH_SHARE, openingLp, oorCount, oorLow, entryPrice, lowZoneHits, highZoneHits, wethRatio, aeroClockResetAt, botPaused };
     global._cytPos2Cache = { data };
     await writePositionsCache(2, data);
-    return Response.json({ ...data, ...(await readLowBlockInfo()) });
+    return Response.json({ ...data, ...(await readLowBlockInfo()), ...(await readHighBlockInfo()), ...(await readSpreadInfo()) });
 
   } catch (err) {
     if (global._cytPos2Cache.data) return Response.json(global._cytPos2Cache.data);
