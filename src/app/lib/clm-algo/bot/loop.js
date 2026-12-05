@@ -834,6 +834,19 @@ async function clearAlgoState() {
   ]);
 }
 
+// Spread des 20 derniers prix (même calcul que le spread check de réouverture). Renvoie true si > 1,5 %.
+// Écrit le spread dans result pour le diagnostic. Lecture impossible → false (comportement inchangé).
+async function rebalanceSpreadTooHigh(result) {
+  try {
+    const recent = await getLastNPrices(20);
+    if (recent.length < 10) return false;
+    const minP = Math.min(...recent), maxP = Math.max(...recent);
+    const spread = (maxP - minP) / ((minP + maxP) / 2) * 100;
+    result.rebalanceSpread = parseFloat(spread.toFixed(2));
+    return spread > 1.5;
+  } catch (_) { return false; }
+}
+
 /**
  * Collecte les AERO (pendant que la position est encore stakée), ferme la LP,
  * puis rouvre immédiatement avec tout le capital disponible au ratio voulu.
@@ -1327,6 +1340,14 @@ export async function botLoop({ base, price }) {
             const widthL = Math.max(p24h5, LOW_LADDER.FLOOR) * LOW_LADDER.MUL1;
             curStage = 1;
             if (Math.abs(rangePctActuel5 - widthL) > MIN_DIFF_PT) {
+              // 05/12 : un rebalance n'est pas urgent — si le marché est agité (spread > 1,5 % sur les 20
+              // derniers prix), on garde la position et on réessaie au tick suivant, au lieu de fermer puis
+              // de rester hors position faute de pouvoir rouvrir (spread check de runCollect).
+              if (await rebalanceSpreadTooHigh(result)) {
+                result.action = 'rebalance_spread_skip';
+                await logBotTick(kv, result);
+                return result;
+              }
               result.action          = 'ladder_shrink';
               result.ladderStage     = 1;
               result.rangePctActuel  = parseFloat(rangePctActuel5.toFixed(2));
@@ -1349,6 +1370,14 @@ export async function botLoop({ base, price }) {
         if (Math.abs(p24h5 - curRef) >= LOW_LADDER.ROLL_PT) {
           const widthR = Math.max(p24h5, LOW_LADDER.FLOOR) * mult;
           if (Math.abs(rangePctActuel5 - widthR) > MIN_DIFF_PT) {
+            // 05/12 : un rebalance n'est pas urgent — si le marché est agité (spread > 1,5 % sur les 20
+            // derniers prix), on garde la position et on réessaie au tick suivant, au lieu de fermer puis
+            // de rester hors position faute de pouvoir rouvrir (spread check de runCollect).
+            if (await rebalanceSpreadTooHigh(result)) {
+              result.action = 'rebalance_spread_skip';
+              await logBotTick(kv, result);
+              return result;
+            }
             result.action          = 'ladder_rolldown';
             result.ladderStage     = curStage;
             result.rangePctActuel  = parseFloat(rangePctActuel5.toFixed(2));
