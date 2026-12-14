@@ -49,7 +49,7 @@ export const LOW_LADDER = {
   MUL0:  1,                     // 30/11 : x1 partout (backtest AERO recalibré 3,6 $/j) ; avant : 3
   MUL1:  1,                     // avant : 2
   T1_H:  6,
-  FLOOR: 1.5,                   // plancher de largeur : range = max(p24h, FLOOR) × multiple (30/11 : 1 ; 14/12 : 1,5)
+  FLOOR: 1,                     // plancher de largeur : range = max(p24h, FLOOR) × multiple (30/11 : 1 ; 14/12 : 1,5 puis retour à 1)
   MULH:  1,                     // multiple après sortie haute (échelle permanente) ; avant : 2
   ROLL_PT: 2,                   // rebalance sans swap si le p24h s'écarte de 2 points vs la référence ; avant : 1
 };
