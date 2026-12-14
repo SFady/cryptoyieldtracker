@@ -24,6 +24,7 @@ function formatSource(source) {
   if (source === "daily_6am_35pct") return "Daily 35%";
   if (source === "daily_6am_30pct") return "Daily 30%";
   if (source === "daily_6am_25pct") return "Daily 25%";
+  if (source === "daily_6am_target") return "Daily 5%/mois";
   return source;
 }
 

@@ -250,6 +250,16 @@ export async function wasAeroSentToday(poolNum) {
   try { return !!(await kv.get(`aero-sent-${poolNum}-${today}`)); } catch (_) { return false; }
 }
 
+// Distribution externe (14/12) : PCT_MONTH de la valeur initiale de la pool par mois, soit
+// valeur × PCT_MONTH / jours du mois chaque jour à partir de START. Le retard se cumule (d'un mois sur
+// l'autre) et se rattrape avec l'USDC issu de l'AERO du jour ; jamais d'avance. KEY = { start, paid }.
+export const DAILY_DISTRIB = {
+  KEY:       "p2_distrib_paid",
+  START:     "2026-12-15",
+  PCT_MONTH: 0.05,
+  SOURCE:    "daily_6am_target",
+};
+
 // Flag "distribution quotidienne AERO (6h Paris) déjà faite aujourd'hui" par pool — remplace
 // l'ancienne Règle 4 (claim périodique 24h glissantes).
 export async function writeDailyAeroBatchDone(poolNum) {

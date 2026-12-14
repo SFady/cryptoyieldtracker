@@ -2,8 +2,8 @@ import { ethers }           from 'ethers';
 import { kv }               from '@vercel/kv';
 import { neon }             from '@neondatabase/serverless';
 import { ALGO_CONFIG, REDIS_KEYS } from '../config.js';
-import { readLpState, writeLpState, readP2Range, writeP2Range, getPercentileRange, getLastNPrices, wasDailyAeroBatchDone, writeDailyAeroBatchDone, LOW_BLOCK, LOW_LADDER, getRecentRangePct, getLowSince, HIGH_BLOCK, getHighSince } from '../../cronKv.js';
-import { NFPM_ADDRESS, POOL_ADDRESS_2, GAUGE_ADDRESS_2 } from '../../config.js';
+import { readLpState, writeLpState, readP2Range, writeP2Range, getPercentileRange, getLastNPrices, wasDailyAeroBatchDone, writeDailyAeroBatchDone, LOW_BLOCK, LOW_LADDER, getRecentRangePct, getLowSince, HIGH_BLOCK, getHighSince, DAILY_DISTRIB } from '../../cronKv.js';
+import { NFPM_ADDRESS, POOL_ADDRESS_2, GAUGE_ADDRESS_2, INITIAL_POOL2_VALUE } from '../../config.js';
 import { logBotTick }       from './metrics.js';
 import { safeSend, isAmbiguousSend } from '../../safeSend.js';
 
@@ -504,7 +504,8 @@ async function convertAeroToUsdc(aeroAmountRaw) {
 //   3. Complément gas (16/10) : si le solde ETH natif du wallet vaut moins de 5$, convertit assez
 //      d'USDC (prélevé sur le gain AERO ci-dessus) pour compléter jusqu'à 5$ — pas un pourcentage
 //      fixe, juste ce qu'il faut. Remplace l'ancien taux fixe de 7%.
-//   4. Sur ce qui reste de l'USDC obtenu : 75% restent dans le wallet, 25% vers DESTINATION_WALLET.
+//   4. Sur ce qui reste de l'USDC obtenu : envoi vers DESTINATION_WALLET du montant dû (voir
+//      DAILY_DISTRIB : 5 % de la valeur initiale par mois), le reste reste dans le wallet.
 // Virement USDC vers DESTINATION_WALLET. Ne renvoie JAMAIS une tx déjà partie : seuls les échecs où
 // rien n'a été diffusé (ou revert on-chain confirmé) sont retentés sur le RPC suivant.
 // Retourne { txHash } ou { error, retryable } — retryable = rien n'est parti, un nouvel essai est sûr.
@@ -566,8 +567,41 @@ async function retryPendingExternal() {
   const pending = await kv.get('p2_pending_external').catch(() => null);
   if (!pending?.amount) return null;
   const r = await sendExternalUsdc(pending.amount, pending.source ?? 'daily_6am_25pct', false);
+  if (pending.source === DAILY_DISTRIB.SOURCE && countsAsPaid(r)) await addDistribPaid(pending.amount);
   if (r.txHash || (r.error && !r.retryable)) await kv.del('p2_pending_external').catch(() => {});
   return r;
+}
+
+// ── Distribution externe cumulée (14/12) ─────────────────────────────────────────────────────────
+// Un virement au résultat incertain compte comme payé : mieux vaut manquer un jour que l'envoyer deux fois.
+function countsAsPaid(r) {
+  return !!r.txHash || /^transfer_(ambiguous|unconfirmed)/.test(r.error ?? '');
+}
+
+// null si l'état est illisible : dans ce cas on n'envoie rien (sinon « déjà payé » repartirait de 0).
+async function readDistribState() {
+  try {
+    const s = await kv.get(DAILY_DISTRIB.KEY);
+    return s?.start === DAILY_DISTRIB.START ? s : { start: DAILY_DISTRIB.START, paid: 0 };
+  } catch (_) { return null; }
+}
+
+async function addDistribPaid(amount) {
+  const s = await readDistribState();
+  if (!s) return;
+  await kv.set(DAILY_DISTRIB.KEY, { ...s, paid: parseFloat((s.paid + amount).toFixed(6)) }).catch(() => {});
+}
+
+// Total des objectifs quotidiens de START à aujourd'hui inclus (dates de Paris).
+function distribAccrued() {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date());
+  let total = 0;
+  for (let t = Date.parse(DAILY_DISTRIB.START); t <= Date.parse(today); t += 86400000) {
+    const d = new Date(t);
+    const daysInMonth = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+    total += INITIAL_POOL2_VALUE * DAILY_DISTRIB.PCT_MONTH / daysInMonth;
+  }
+  return total;
 }
 
 // ── Claim Autopilot (14/11) ──────────────────────────────────────────────────────────────────────
@@ -709,17 +743,27 @@ async function dailyAeroDistribution(base, price) {
   } catch (e) { out.gasComplementError = e.message ?? String(e); }
   out.bankAfterGas = bank;
 
-  const toExternal = parseFloat((bank * 0.25).toFixed(6));
+  // Un virement du jour précédent encore en attente est déjà inclus dans le montant dû : on l'abandonne
+  // pour ne pas l'envoyer deux fois.
+  const pendingPrev = await kv.get('p2_pending_external').catch(() => null);
+  if (pendingPrev?.source === DAILY_DISTRIB.SOURCE) await kv.del('p2_pending_external').catch(() => {});
+
+  const distrib = await readDistribState();
+  const due = distrib ? Math.max(0, distribAccrued() - distrib.paid) : 0;
+  const toExternal = parseFloat(Math.max(0, Math.min(due, bank)).toFixed(6));
+  out.distribDue = parseFloat(due.toFixed(6));
   out.toExternal = toExternal;
+  if (!distrib) out.externalError = 'distrib_state_unreadable';
 
   if (toExternal > 0.01) {
-    const r = await sendExternalUsdc(toExternal, 'daily_6am_25pct');
+    const r = await sendExternalUsdc(toExternal, DAILY_DISTRIB.SOURCE);
+    if (countsAsPaid(r)) await addDistribPaid(toExternal);
     if (r.txHash) out.externalTxHash = r.txHash;
     if (r.error) {
       out.externalError = r.error;
       // Échec sûr (rien n'est parti) : on mémorise le montant, les ticks suivants le retentent
       // (05/11 : virement raté juste après le swap, la journée était marquée faite → perdu de vue).
-      if (r.retryable) await kv.set('p2_pending_external', { amount: toExternal, source: 'daily_6am_25pct', ts: Date.now() }, { ex: 3 * 86400 }).catch(() => {});
+      if (r.retryable) await kv.set('p2_pending_external', { amount: toExternal, source: DAILY_DISTRIB.SOURCE, ts: Date.now() }, { ex: 3 * 86400 }).catch(() => {});
     }
   }
 
@@ -1160,8 +1204,8 @@ export async function botLoop({ base, price }) {
   // 16/10) : une fois par jour à 6h Paris, réclame l'AERO encore en attente dans le gauge (rejoint
   // ce que les Règles 2/3/5 ont laissé en AERO dans la journée), swap la totalité du solde AERO du
   // wallet en USDC en un seul coup. Si le solde ETH natif du wallet vaut moins de 5$, complète
-  // jusqu'à 5$ en prélevant sur ce gain AERO (pas un pourcentage fixe). Sur ce qui reste : 25% vers
-  // DESTINATION_WALLET, 75% restent en USDC dans le wallet. Gating par date Paris
+  // jusqu'à 5$ en prélevant sur ce gain AERO (pas un pourcentage fixe). Sur ce qui reste : le montant dû
+  // (DAILY_DISTRIB, 5 %/mois) vers DESTINATION_WALLET, le reste reste en USDC dans le wallet. Gating par date Paris
   // (wasDailyAeroBatchDone), pas un intervalle glissant — ne se déclenche qu'une fois par jour, à
   // heure fixe.
   // 13/11 : tourne aussi sans position (blocage après sortie basse) — claimAero répond alors « skipped »
