@@ -1,5 +1,4 @@
 import { neon } from "@neondatabase/serverless";
-import { DAILY_DISTRIB } from "../../lib/cronKv";
 
 export const runtime = "nodejs";
 
@@ -141,8 +140,7 @@ export async function GET() {
     });
 
     // Lignes « AERO 6h » : une par distribution quotidienne (événement DAILY_AERO). Ouverture = fermeture =
-    // heure de la collecte ; Fees = 100 % de l'USDC reçu du swap AERO. Gain = fees − montant envoyé au wallet
-    // externe à partir de DAILY_DISTRIB.START ; 75 % pour les lignes plus anciennes (25 % envoyés).
+    // heure de la collecte ; Fees = 100 % de l'USDC reçu du swap AERO, Gain = 0 (14/12, à la demande).
     try {
       const dailyRows = await sql`
         SELECT id, fees_usdc, created_at
@@ -153,26 +151,13 @@ export async function GET() {
         LIMIT 200
       `;
       const fmt = (d) => new Date(d).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
-      // Envois quotidiens : rattachés à la dernière collecte qui les précède (un réessai tardif compris).
-      const sentRows = await sql`
-        SELECT amount_usdc, created_at FROM dest_transfers
-        WHERE source = ${DAILY_DISTRIB.SOURCE} AND COALESCE(pool_num, 2) = 2
-      `;
-      const sentById = {};
-      for (const t of sentRows) {
-        const at = new Date(t.created_at).getTime();
-        const row = dailyRows.find(d => new Date(d.created_at).getTime() <= at); // dailyRows : plus récent d'abord
-        if (row) sentById[row.id] = (sentById[row.id] ?? 0) + parseFloat(t.amount_usdc);
-      }
-      const startMs = Date.parse(`${DAILY_DISTRIB.START}T00:00:00+01:00`);
       for (const d of dailyRows) {
         const fees = parseFloat(d.fees_usdc);
-        const kept = new Date(d.created_at).getTime() >= startMs ? fees - (sentById[d.id] ?? 0) : fees * 0.75;
         results.push({
           id: `daily-${d.id}`, tokenId: null, poolNum: 2,
           date: fmt(d.created_at), closedDate: fmt(d.created_at),
           before: null, after: null,
-          aeroUsdc: fees, delta: parseFloat(kept.toFixed(2)),
+          aeroUsdc: fees, delta: 0,
           closeReason: 'daily_aero',
           wethPriceAtOpen: null, wethPriceAtClose: null, wethPriceAtCloseApprox: false,
           rangeMin: null, rangeMax: null, rangePct: null,
