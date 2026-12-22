@@ -316,7 +316,7 @@ async function readHighBlockInfo() {
     const block    = await kv.get(HIGH_BLOCK.KEY).catch(() => null);
     const highSince = block ? await getHighSince(block.since ?? 0) : null;
     const highBlock = block
-      ? { since: block.since ?? null, swapped: block.swapped ?? null, minH: HIGH_BLOCK.MIN_H, maxH: HIGH_BLOCK.MAX_H,
+      ? { since: block.since ?? null, swapped: block.swapped ?? null, stopped: !!block.stopped, stopSwapOk: block.stopSwapOk ?? null, stopPct: HIGH_BLOCK.STOP_PCT, minH: HIGH_BLOCK.MIN_H, maxH: HIGH_BLOCK.MAX_H,
           noNewHighMin: HIGH_BLOCK.NO_NEW_HIGH_MIN, highPrice: highSince ? highSince.price : null, minSinceHigh: highSince ? Math.round((Date.now() - highSince.ts) / 60000) : null }
       : null;
     return { highBlock };

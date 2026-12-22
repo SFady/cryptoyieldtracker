@@ -1541,6 +1541,24 @@ export async function botLoop({ base, price }) {
         minSinceHigh: minSinceHigh !== null ? Math.round(minSinceHigh) : null,
         calm, forced,
       };
+      // Filet de sécurité (14/12) : le capital est en WETH (swapped) ; si le prix passe HIGH_BLOCK.STOP_PCT %
+      // sous le plus haut atteint depuis la sortie haute, on repasse tout en USDC puis on attend la fin du
+      // délai habituel pour rouvrir. Marqué « stopped » AVANT l'envoi : un seul essai, jamais retenté.
+      if (highBlock.swapped === true && !highBlock.stopped && highSince && price > 0
+          && price < highSince.price * (1 - HIGH_BLOCK.STOP_PCT / 100)) {
+        await kv.set(HIGH_BLOCK.KEY, { ...highBlock, stopped: true, stopAt: Date.now(), stopPrice: price, stopSwapOk: null }, { ex: 48 * 3600 }).catch(() => {});
+        try {
+          const sr = await fetch(`${base}/api/swap-weth-usdc`, { method: 'POST', headers: authHeaders(), signal: AbortSignal.timeout(60000) });
+          const sd = await sr.json();
+          result.highStopSwap = sd;
+          await kv.set(HIGH_BLOCK.KEY, { ...highBlock, stopped: true, stopAt: Date.now(), stopPrice: price, stopSwapOk: !!(sd.ok && !sd.error) }, { ex: 48 * 3600 }).catch(() => {});
+        } catch (e) {
+          result.highStopSwap = { error: e.message };
+        }
+        result.action = 'high_stop_sold';
+        await logBotTick(kv, result);
+        return result;
+      }
       if (waitedH < HIGH_BLOCK.MIN_H || (!calm && !forced)) {
         result.action = 'high_block_wait';
         await logBotTick(kv, result);

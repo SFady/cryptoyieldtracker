@@ -83,6 +83,7 @@ export const HIGH_BLOCK = {
   CALM_MIN:        60,                // minutes prises pour mesurer le calme (affichage uniquement)
   MAX_H:           6,                 // garde-fou : reprise forcée au bout de 6h même sans calme
   NO_NEW_HIGH_MIN: 60,                // reprise quand le plus haut depuis le blocage date de plus de 60 min
+  STOP_PCT:        2,                 // filet de sécurité (14/12) : tout le WETH repasse en USDC si le prix tombe de 2 % sous le plus haut depuis la sortie haute ; la reprise suit ensuite les règles habituelles
 };
 
 // Plus haut prix CRON depuis `sinceMs` et son horodatage ({ price, ts }) — miroir de getLowSince.

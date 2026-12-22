@@ -192,7 +192,11 @@ export default function ProfilePage() {
                     Bloquée depuis {since} ({fmtDur(waitedMin)}){ethPrice2 ? ` · ETH $${parseFloat(ethPrice2).toFixed(2)}` : ""} ·{" "}
                     {highBlock2.swapped === false
                       ? <span style={{ color: "#ff8a8a", fontWeight: 700 }}>⚠ swap USDC→WETH échoué : le capital reste en USDC (expose à rater la hausse)</span>
-                      : highBlock2.swapped === true ? "capital passé en WETH dans le wallet (pour ne pas rater la suite de la hausse)" : "capital en attente dans le wallet"}
+                      : highBlock2.stopped
+                        ? (highBlock2.stopSwapOk === false
+                            ? <span style={{ color: "#ff8a8a", fontWeight: 700 }}>⚠ filet de sécurité déclenché mais le swap WETH→USDC a échoué : le capital reste en WETH</span>
+                            : "filet de sécurité déclenché : tout le WETH vendu en USDC, en attente de la reprise")
+                        : highBlock2.swapped === true ? `capital passé en WETH dans le wallet (pour ne pas rater la suite de la hausse) · vendu en USDC si le prix tombe de ${highBlock2.stopPct} % sous le plus haut` : "capital en attente dans le wallet"}
                   </div>
                   <div>
                     Reprise quand : attente ≥ {highBlock2.minH} h {waitOk ? "✓" : "✗"} · sans nouveau plus haut depuis {highBlock2.noNewHighMin} min
