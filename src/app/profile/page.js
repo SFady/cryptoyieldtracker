@@ -171,6 +171,12 @@ export default function ProfilePage() {
                     Reprise quand : attente ≥ {lowBlock2.minH} h {waitOk ? "✓" : "✗"} · sans nouveau plus bas depuis {lowBlock2.noNewLowMin} min
                     {" "}(actuel : {sinceLowMin !== null ? fmtDur(sinceLowMin) : "—"}{lowBlock2.lowPrice != null ? `, plus bas ${lowBlock2.lowPrice.toFixed(2)}` : ""}) {calmOk ? "✓" : "✗"} — reprise forcée après {lowBlock2.maxH} h
                   </div>
+                  {lowBlock2.bouncePct != null && lowBlock2.lowPrice != null && (
+                    <div>
+                      Reprise immédiate si le prix remonte de {lowBlock2.bouncePct} % au-dessus du plus bas : ≥ {(lowBlock2.lowPrice * (1 + lowBlock2.bouncePct / 100)).toFixed(2)}
+                      {ethPrice2 && parseFloat(ethPrice2) >= lowBlock2.lowPrice * (1 + lowBlock2.bouncePct / 100) ? " ✓" : " ✗"}
+                    </div>
+                  )}
                 </div>
               );
             })()}

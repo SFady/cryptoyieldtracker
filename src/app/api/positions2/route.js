@@ -299,7 +299,7 @@ async function readLowBlockInfo() {
     const lowSince  = block ? await getLowSince(block.since ?? 0) : null;
     const lowBlock  = block
       ? { since: block.since ?? null, swapped: block.swapped ?? null, rangePct: await getRecentRangePct(LOW_BLOCK.CALM_MIN), minH: LOW_BLOCK.MIN_H, calmPct: LOW_BLOCK.CALM_PCT, maxH: LOW_BLOCK.MAX_H,
-          noNewLowMin: LOW_BLOCK.NO_NEW_LOW_MIN, lowPrice: lowSince ? lowSince.price : null, minSinceLow: lowSince ? Math.round((Date.now() - lowSince.ts) / 60000) : null }
+          noNewLowMin: LOW_BLOCK.NO_NEW_LOW_MIN, bouncePct: LOW_BLOCK.BOUNCE_PCT, lowPrice: lowSince ? lowSince.price : null, minSinceLow: lowSince ? Math.round((Date.now() - lowSince.ts) / 60000) : null }
       : null;
     // Multiplicateur de largeur en cours (30/11) : échelle permanente ou absente → x2 ; sinon x3 (stage 0) puis x2.
     const ladder     = await kv.get(LOW_LADDER.KEY).catch(() => null);

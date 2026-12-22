@@ -1501,7 +1501,11 @@ export async function botLoop({ base, price }) {
         minSinceLow: minSinceLow !== null ? Math.round(minSinceLow) : null,
         calm, forced,
       };
-      if (waitedH < LOW_BLOCK.MIN_H || (!calm && !forced)) {
+      // 22/12 : si le prix remonte de BOUNCE_PCT % au-dessus du plus bas depuis la sortie basse, on rouvre sans
+      // attendre la fin du délai (la remontée ne se rattrape plus sinon). Même reprise que d'habitude.
+      const bounce = !!lowSince && price > 0 && price >= lowSince.price * (1 + LOW_BLOCK.BOUNCE_PCT / 100);
+      if (bounce) result.lowBlock.bounce = true;
+      if (!bounce && (waitedH < LOW_BLOCK.MIN_H || (!calm && !forced))) {
         result.action = 'low_block_wait';
         await logBotTick(kv, result);
         return result;

@@ -39,6 +39,7 @@ export const LOW_BLOCK = {
   CALM_MIN:   60,               // minutes prises pour mesurer ce calme
   MAX_H:      12,               // garde-fou : reprise forcée au bout de 12h même sans calme
   NO_NEW_LOW_MIN: 60,           // reprise quand le plus bas depuis le blocage date de plus de 60 min (12/11 : 120 min ; 14/11 : 60 min)
+  BOUNCE_PCT: 1.5,              // 22/12 : reprise immédiate (50/50) si le prix remonte de 1,5 % au-dessus du plus bas depuis la sortie basse
 };
 
 // Échelle de largeur après une reprise de blocage (12/11) : la position rouvre x3 la largeur normale,
