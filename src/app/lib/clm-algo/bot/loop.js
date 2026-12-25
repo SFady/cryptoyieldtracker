@@ -1255,6 +1255,22 @@ export async function botLoop({ base, price }) {
   result.centerPrice = centerPrice ? parseFloat(centerPrice.toFixed(2)) : null;
   result.poolNum     = ALGO_CONFIG.POOL_NUM;
 
+  // 25/12 : un tick de reprise interrompu (limite de 300 s) peut laisser un état de blocage alors que la
+  // position est déjà ouverte. Si la position est plus récente que le blocage, l'état est périmé : on l'efface
+  // (sinon la sortie suivante le prendrait pour un blocage en cours).
+  if (hasLP && lpState.created_at) {
+    try {
+      const openedAt = new Date(lpState.created_at).getTime();
+      for (const key of [LOW_BLOCK.KEY, HIGH_BLOCK.KEY]) {
+        const b = await kv.get(key).catch(() => null);
+        if (b?.since && Number.isFinite(openedAt) && openedAt > b.since) {
+          await kv.del(key).catch(() => {});
+          (result.staleBlockCleared ??= []).push(key);
+        }
+      }
+    } catch (_) {}
+  }
+
   // Règles 2 et 3 : déclenchées sur le ratio WETH du POOL SEUL (18/10 — exclut les soldes wallet,
   // qui diluaient le ratio au fil du temps à mesure que l'USDC gardé par la distribution 6h
   // s'accumulait, empêchant ces règles de se redéclencher), confirmées sur 5 ticks consécutifs —
