@@ -1,7 +1,7 @@
 import { ethers } from "ethers";
 import { neon }   from "@neondatabase/serverless";
 import { kv } from "@vercel/kv";
-import { getPercentileRange, getLastCronAt, readPositionsCache, writePositionsCache, writeP2Range, LOW_BLOCK, LOW_LADDER, getRecentRangePct, getLowSince, getLastNPrices, HIGH_BLOCK, getHighSince } from "../../lib/cronKv";
+import { getPercentileRange, getLastCronAt, readPositionsCache, writePositionsCache, writeP2Range, LOW_BLOCK, LOW_LADDER, getRecentRangePct, getLowSince, getLastNPrices, HIGH_BLOCK, getHighSince, SIDELINE, isSidelineOn } from "../../lib/cronKv";
 import { POOL_ADDRESS_2 as POOL, NFPM_ADDRESS as NFPM, GAUGE_ADDRESS_2, INITIAL_POOL2_VALUE, INITIAL_POOL2_WETH_PRICE, INITIAL_POOL2_WETH_SHARE } from "../../lib/config";
 
 export const runtime     = "nodejs";
@@ -319,9 +319,12 @@ async function readHighBlockInfo() {
       ? { since: block.since ?? null, swapped: block.swapped ?? null, stopped: !!block.stopped, stopSwapOk: block.stopSwapOk ?? null, stopPct: HIGH_BLOCK.STOP_PCT, minH: HIGH_BLOCK.MIN_H, maxH: HIGH_BLOCK.MAX_H,
           noNewHighMin: HIGH_BLOCK.NO_NEW_HIGH_MIN, highPrice: highSince ? highSince.price : null, minSinceHigh: highSince ? Math.round((Date.now() - highSince.ts) / 60000) : null }
       : null;
-    return { highBlock };
+    // Sideline (31/12) : interrupteur + état en cours, affichés sur la page pools.
+    const sl = await kv.get(SIDELINE.KEY).catch(() => null);
+    const sideline = sl ? { side: sl.side, since: sl.since ?? null, widthPct: sl.widthPct ?? null, lower: sl.tickLowerPrice ?? null, upper: sl.tickUpperPrice ?? null, maxH: SIDELINE.MAX_H } : null;
+    return { highBlock, sidelineOn: await isSidelineOn(), sideline };
   } catch (_) {
-    return { highBlock: null };
+    return { highBlock: null, sidelineOn: false, sideline: null };
   }
 }
 

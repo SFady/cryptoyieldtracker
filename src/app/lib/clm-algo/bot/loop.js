@@ -2,7 +2,7 @@ import { ethers }           from 'ethers';
 import { kv }               from '@vercel/kv';
 import { neon }             from '@neondatabase/serverless';
 import { ALGO_CONFIG, REDIS_KEYS } from '../config.js';
-import { readLpState, writeLpState, readP2Range, writeP2Range, getPercentileRange, getLastNPrices, wasDailyAeroBatchDone, writeDailyAeroBatchDone, LOW_BLOCK, LOW_LADDER, getRecentRangePct, getLowSince, HIGH_BLOCK, getHighSince, DAILY_DISTRIB } from '../../cronKv.js';
+import { readLpState, writeLpState, readP2Range, writeP2Range, getPercentileRange, getLastNPrices, wasDailyAeroBatchDone, writeDailyAeroBatchDone, LOW_BLOCK, LOW_LADDER, getRecentRangePct, getLowSince, HIGH_BLOCK, getHighSince, DAILY_DISTRIB, SIDELINE, isSidelineOn } from '../../cronKv.js';
 import { NFPM_ADDRESS, POOL_ADDRESS_2, GAUGE_ADDRESS_2, INITIAL_POOL2_VALUE } from '../../config.js';
 import { logBotTick }       from './metrics.js';
 import { safeSend, isAmbiguousSend } from '../../safeSend.js';
@@ -961,6 +961,29 @@ async function runCollect(base, price, targetRatio = 0.5, closeReason = null, ra
   if (blockReopen) {
     const isHigh = blockReopen === 'high';
     const BLOCK  = isHigh ? HIGH_BLOCK : LOW_BLOCK;
+
+    // Sideline (interrupteur p2_sideline_on) : pas de swap ni de blocage, le capital est placé dans un range
+    // d'un seul côté collé au prix (WETH au-dessus après sortie basse, USDC en dessous après sortie haute).
+    // En cas d'échec d'ouverture : aucun swap de secours (risque de double envoi si le mint est passé) — le
+    // capital reste dans le wallet et la Règle 1 rouvre en 50/50 au tick suivant (aucune position, aucun blocage).
+    if (await isSidelineOn()) {
+      const side = isHigh ? 'usdc' : 'weth';
+      const pctS = await getPercentileRange();
+      const p24S = pctS && pctS.cnt >= 10 && pctS.p05 > 0 ? (pctS.p95 - pctS.p05) / pctS.p05 * 100 : null;
+      const widthS = Math.max(p24S ?? 0, LOW_LADDER.FLOOR) * LOW_LADDER.MUL0;
+      await kv.del('p2_pending_reopen').catch(() => {});
+      let sl;
+      try { sl = await autoStart({ base, price, targetRatio: 0.5, explicitRangePct: widthS, sideline: side }); }
+      catch (e) { sl = { error: String(e?.message ?? e).slice(0, 200) }; }
+      out.sideline = { side, ...sl };
+      if (sl.error || sl.skipped) {
+        out.sidelineFailed = true;
+      } else {
+        await kv.set(SIDELINE.KEY, { side, since: Date.now(), widthPct: parseFloat(widthS.toFixed(2)), price, tickLowerPrice: sl.pool?.tickLowerPrice ?? null, tickUpperPrice: sl.pool?.tickUpperPrice ?? null }, { ex: 48 * 3600 }).catch(() => {});
+        await saveRangeAndLowTrigger(out, price);
+      }
+      return out;
+    }
     const blockState = { since: Date.now(), reason: isHigh ? 'high_exit' : 'two_consecutive_low_exits', swapped: null };
     await kv.set(BLOCK.KEY, blockState, { ex: 48 * 3600 }).catch(() => {});
     await kv.del('p2_pending_reopen').catch(() => {});
@@ -1036,7 +1059,7 @@ async function saveRangeAndLowTrigger(out, price) {
 /**
  * Recrée une position LP avec toute la liquidité disponible au ratio de tendance.
  */
-async function autoStart({ base, price, targetRatio = 0.5, rangeMultiplier = 4, explicitRangePct = null }) {
+async function autoStart({ base, price, targetRatio = 0.5, rangeMultiplier = 4, explicitRangePct = null, sideline = null }) {
   const result = { action: 'auto_start' };
 
   // 1. Capital disponible = USDC + WETH dans le wallet. L'AERO réclamé par les Règles 2/3/5 reste
@@ -1083,6 +1106,7 @@ async function autoStart({ base, price, targetRatio = 0.5, rangeMultiplier = 4, 
       targetRatio,
       poolNum:      ALGO_CONFIG.POOL_NUM,
       exactBounds:  false,
+      sideline,   // 'weth' | 'usdc' | null — range d'un seul côté (SIDELINE), ignoré sinon
     }),
     signal: AbortSignal.timeout(180000),
   });
@@ -1090,8 +1114,9 @@ async function autoStart({ base, price, targetRatio = 0.5, rangeMultiplier = 4, 
   if (pool.error) return { ...result, error: `createPosition : ${pool.error}` };
   result.pool = { tickLowerPrice: pool.tickLowerPrice, tickUpperPrice: pool.tickUpperPrice };
 
-  // Convertir le WETH résiduel en USDC
-  try {
+  // Convertir le WETH résiduel en USDC (jamais en sideline : le wallet ne contient que de la poussière,
+  // et aucun swap supplémentaire ne doit modifier le capital placé)
+  if (!sideline) try {
     const swapRes  = await fetch(`${base}/api/swap-weth-usdc`, { method: 'POST', headers: authHeaders(), signal: AbortSignal.timeout(45000) });
     const swapData = await swapRes.json();
     if (swapData.ok && !swapData.skipped) result.wethSwapped = swapData.wethSwapped;
@@ -1269,6 +1294,43 @@ export async function botLoop({ base, price }) {
         }
       }
     } catch (_) {}
+  }
+
+  // Sideline (31/12) : une position d'un seul côté est volontairement à 100 % WETH ou 100 % USDC — les
+  // Règles 2/3 et le rebalance de largeur ne doivent PAS s'appliquer. On ne regarde que : range traversé
+  // (prix sorti par le côté opposé → capital converti) ou timeout SIDELINE.MAX_H, puis fermeture et
+  // réouverture 50/50. Pas de confirmation sur plusieurs ticks (le sideline est un ordre limite).
+  {
+    const sl = await kv.get(SIDELINE.KEY).catch(() => null);
+    if (sl) {
+      if (!hasLP) {
+        // Rien à surveiller : position fermée → on abandonne l'état, la Règle 1 rouvre en 50/50.
+        await kv.del(SIDELINE.KEY).catch(() => {});
+        result.sidelineCleared = true;
+      } else {
+        const ageH    = (Date.now() - (sl.since ?? 0)) / 3.6e6;
+        const filled  = sl.side === 'weth' ? (rMax > 0 && price >= rMax) : (rMin > 0 && price <= rMin);
+        const timeout = ageH >= SIDELINE.MAX_H;
+        result.sideline = { side: sl.side, ageH: parseFloat(ageH.toFixed(2)), filled, timeout };
+        if (!filled && !timeout) {
+          result.action = 'sideline_wait';
+          await logBotTick(kv, result);
+          return result;
+        }
+        result.action = filled ? 'sideline_filled' : 'sideline_timeout';
+        // Découpe AERO à la fermeture : type « basse » (25 %) si le prix a baissé (range WETH non vendu ou
+        // range USDC acheté), type « haute » (40 %) sinon.
+        const lowType = sl.side === 'weth' ? !filled : filled;
+        result.collect = await runCollect(base, price, 0.5, filled ? 'sideline_filled' : 'sideline_timeout', 1, false, null, lowType, false, null, false);
+        if (collectClosedOk(result.collect)) {
+          await kv.del(SIDELINE.KEY).catch(() => {});
+          await kv.del('p2_oor_count').catch(() => {});
+          await kv.del('p2_oor_low').catch(() => {});
+        }
+        await logBotTick(kv, result);
+        return result;
+      }
+    }
   }
 
   // Règles 2 et 3 : déclenchées sur le ratio WETH du POOL SEUL (18/10 — exclut les soldes wallet,

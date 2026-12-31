@@ -44,6 +44,18 @@ export default function ProfilePage() {
   const [lowStreakWindowH2, setLowStreakWindowH2] = useState(24);
   const [highBlock2, setHighBlock2] = useState(null);
   const [spreadInfo2, setSpreadInfo2] = useState(null);
+  const [sidelineOn2, setSidelineOn2] = useState(false);
+  const [sideline2, setSideline2]     = useState(null);
+  const [sidelineBusy2, setSidelineBusy2] = useState(false);
+  const toggleSideline2 = async () => {
+    setSidelineBusy2(true);
+    try {
+      const r = await fetch("/api/sideline", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: !sidelineOn2 }) });
+      const d = await r.json();
+      if (d.ok) setSidelineOn2(d.on);
+    } catch (_) {}
+    setSidelineBusy2(false);
+  };
 
   const [pos3, setPos3]          = useState(null);
   const [usdcWallet3, setUsdcWallet3] = useState(null);
@@ -65,7 +77,7 @@ export default function ProfilePage() {
     if (SHOW_POOL2) {
       fetch("/api/positions2")
         .then((r) => r.json())
-        .then((d) => { if (d.error) throw new Error(d.error); setWalletShort2(d.walletShort ?? ""); setPos2(d.positions ?? []); setUsdcWallet2(d.usdcWallet ?? null); setEthPrice2(d.ethPrice ?? null); setWethWallet2(d.wethWallet ?? null); setWethWalletUSD2(d.wethWalletUSD ?? null); setEthWallet2(d.ethWallet ?? null); setEthWalletUSD2(d.ethWalletUSD ?? null); setAeroWallet2(d.aeroWallet ?? null); setAeroWalletUSD2(d.aeroWalletUSD ?? null); setPercentileRange2(d.percentileRangePct ?? null); setLastCronAt2(d.lastCronAt ?? null); setEdgeStreak2(d.edgeStreak ?? { zone: null, count: 0 }); setOorCount2(d.oorCount ?? 0); setOorLow2(d.oorLow ?? false); setWethRatio2(d.wethRatio ?? null); setOpeningTotal2(d.openingTotal ?? null); setOpeningLp2(d.openingLp ?? null); setAeroClockResetAt2(d.aeroClockResetAt ?? null); setInitialPoolValue2(d.initialPoolValue ?? null); setInitialWethPrice2(d.initialWethPrice ?? null); setInitialWethShare2(d.initialWethShare ?? null); setLowBlock2(d.lowBlock ?? null); setLowStreakAt2(d.lowStreakAt ?? null); setLowStreakWindowH2(d.lowStreakWindowH ?? 24); setHighBlock2(d.highBlock ?? null); setSpreadInfo2({ now: d.spreadNow ?? null, limit: d.spreadLimit ?? 1.5, wait: d.spreadWait ?? null }); setLadderMult2(d.ladderMult ?? null); })
+        .then((d) => { if (d.error) throw new Error(d.error); setWalletShort2(d.walletShort ?? ""); setPos2(d.positions ?? []); setUsdcWallet2(d.usdcWallet ?? null); setEthPrice2(d.ethPrice ?? null); setWethWallet2(d.wethWallet ?? null); setWethWalletUSD2(d.wethWalletUSD ?? null); setEthWallet2(d.ethWallet ?? null); setEthWalletUSD2(d.ethWalletUSD ?? null); setAeroWallet2(d.aeroWallet ?? null); setAeroWalletUSD2(d.aeroWalletUSD ?? null); setPercentileRange2(d.percentileRangePct ?? null); setLastCronAt2(d.lastCronAt ?? null); setEdgeStreak2(d.edgeStreak ?? { zone: null, count: 0 }); setOorCount2(d.oorCount ?? 0); setOorLow2(d.oorLow ?? false); setWethRatio2(d.wethRatio ?? null); setOpeningTotal2(d.openingTotal ?? null); setOpeningLp2(d.openingLp ?? null); setAeroClockResetAt2(d.aeroClockResetAt ?? null); setInitialPoolValue2(d.initialPoolValue ?? null); setInitialWethPrice2(d.initialWethPrice ?? null); setInitialWethShare2(d.initialWethShare ?? null); setLowBlock2(d.lowBlock ?? null); setLowStreakAt2(d.lowStreakAt ?? null); setLowStreakWindowH2(d.lowStreakWindowH ?? 24); setHighBlock2(d.highBlock ?? null); setSidelineOn2(!!d.sidelineOn); setSideline2(d.sideline ?? null); setSpreadInfo2({ now: d.spreadNow ?? null, limit: d.spreadLimit ?? 1.5, wait: d.spreadWait ?? null }); setLadderMult2(d.ladderMult ?? null); })
         .catch((e) => setError2(e.message))
         .finally(() => setLoading2(false));
     }
@@ -145,6 +157,40 @@ export default function ProfilePage() {
                   </span>
                 );
               })()}
+            </div>
+            <div style={{
+              fontSize: "0.7rem", fontFamily: "monospace", lineHeight: 1.6,
+              padding: "8px 12px", marginBottom: 10, borderRadius: 8,
+              background: sidelineOn2 ? "rgba(80,200,140,0.08)" : "rgba(150,150,150,0.08)",
+              border: `1px solid ${sidelineOn2 ? "rgba(80,200,140,0.4)" : "rgba(150,150,150,0.3)"}`,
+              color: sidelineOn2 ? "#8fe0b4" : "#aaa",
+            }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <span style={{ fontWeight: 700 }}>Sideline : {sidelineOn2 ? "ACTIVÉ" : "éteint"}</span>
+                <button onClick={toggleSideline2} disabled={sidelineBusy2} style={{ fontSize: "0.65rem", fontFamily: "monospace", padding: "2px 10px", borderRadius: 4, cursor: "pointer", background: "transparent", border: "1px solid currentColor", color: "inherit" }}>
+                  {sidelineOn2 ? "Éteindre" : "Allumer"}
+                </button>
+              </div>
+              <div>
+                {sidelineOn2
+                  ? "Après une sortie, le capital n'est plus swappé ni bloqué : il est placé dans un range d'un seul côté collé au prix, comme un ordre limite (WETH au-dessus du prix après une sortie basse, USDC en dessous après une sortie haute)."
+                  : "Éteint : après une sortie, le bot swappe tout le capital (WETH→USDC en bas, USDC→WETH en haut) puis attend le calme avant de rouvrir en 50/50."}
+              </div>
+              {sideline2 && (
+                <div style={{ marginTop: 4 }}>
+                  <div style={{ fontWeight: 700 }}>
+                    En cours : range 100 % {sideline2.side === "weth" ? "WETH (vendu en USDC si le prix monte)" : "USDC (converti en WETH si le prix baisse)"}
+                  </div>
+                  <div>
+                    Depuis {sideline2.since ? new Date(sideline2.since).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—"}
+                    {sideline2.lower != null && sideline2.upper != null ? ` · range ${Number(sideline2.lower).toFixed(2)} – ${Number(sideline2.upper).toFixed(2)}` : ""}
+                    {ethPrice2 ? ` · ETH $${parseFloat(ethPrice2).toFixed(2)}` : ""}
+                  </div>
+                  <div>
+                    Fin : quand le prix {sideline2.side === "weth" ? "dépasse la borne haute" : "passe sous la borne basse"} (capital converti) ou après {sideline2.maxH} h — puis fermeture et réouverture 50/50.
+                  </div>
+                </div>
+              )}
             </div>
             {lowBlock2 && (() => {
               const waitedMin = lowBlock2.since ? Math.max(0, Math.round((Date.now() - lowBlock2.since) / 60000)) : null;

@@ -87,6 +87,20 @@ export const HIGH_BLOCK = {
   STOP_PCT:        2,                 // filet de sécurité (14/12) : tout le WETH repasse en USDC si le prix tombe de 2 % sous le plus haut depuis la sortie haute ; la reprise suit ensuite les règles habituelles
 };
 
+// Sideline (31/12) : après une sortie basse/haute, au lieu de swapper et d'attendre, le capital est placé
+// dans un range d'UN SEUL côté collé au prix (WETH au-dessus du prix après une sortie basse, USDC en dessous
+// après une sortie haute). Il se comporte comme un ordre limite qui gagne fees + AERO. Fin : le range est
+// traversé (position convertie dans l'autre token) ou MAX_H heures écoulées → fermeture et réouverture 50/50.
+// Interrupteur ON_KEY (Redis) : éteint par défaut, le bot garde alors les blocages LOW_BLOCK/HIGH_BLOCK.
+export const SIDELINE = {
+  ON_KEY: "p2_sideline_on",   // true/false — interrupteur
+  KEY:    "p2_sideline",      // état { side: 'weth'|'usdc', since, widthPct, price }
+  MAX_H:  12,                 // timeout : fermeture + réouverture 50/50 si le range n'a pas été traversé
+};
+export async function isSidelineOn() {
+  try { return (await kv.get(SIDELINE.ON_KEY)) === true; } catch (_) { return false; }
+}
+
 // Plus haut prix CRON depuis `sinceMs` et son horodatage ({ price, ts }) — miroir de getLowSince.
 export async function getHighSince(sinceMs) {
   try {

@@ -245,7 +245,7 @@ async function pickRpc() {
 
 export async function POST(req) {
   if (!isAuthorized(req)) return unauthorizedResponse();
-  const { amountUSDC, minPrice, maxPrice, currentPrice, targetRatio, poolNum, caseNum, exactBounds, weth_placed_hl } = await req.json();
+  const { amountUSDC, minPrice, maxPrice, currentPrice, targetRatio, poolNum, caseNum, exactBounds, weth_placed_hl, sideline } = await req.json();
   if (!amountUSDC || !minPrice || !maxPrice || !currentPrice)
     return Response.json({ error: "Paramètres manquants" }, { status: 400 });
 
@@ -355,6 +355,23 @@ export async function POST(req) {
       const nearestTick = Math.round(poolTick / tickSpacing) * tickSpacing;
       tickLower = nearestTick - halfWidth;
       tickUpper = nearestTick + halfWidth;
+    }
+
+    // Sideline (31/12) : range d'un seul côté, collé au prix. 'weth' = range ENTIÈREMENT au-dessus du prix
+    // (100 % WETH, vendu en USDC si le prix monte) ; 'usdc' = range ENTIÈREMENT en dessous (100 % USDC,
+    // converti en WETH si le prix baisse). Largeur = celle du range demandé, arrondie au tickSpacing.
+    if (sideline === 'weth' || sideline === 'usdc') {
+      const width    = Math.max(tickSpacing, Math.round((priceToTick(maxPrice) - priceToTick(minPrice)) / tickSpacing) * tickSpacing);
+      const poolTick = priceToTick(poolPrice);
+      if (sideline === 'weth') {
+        tickLower = roundTickCeil(poolTick, tickSpacing);
+        while (tickToPrice(tickLower) < poolPrice) tickLower += tickSpacing;
+        tickUpper = tickLower + width;
+      } else {
+        tickUpper = roundTickFloor(poolTick, tickSpacing);
+        while (tickToPrice(tickUpper) > poolPrice) tickUpper -= tickSpacing;
+        tickLower = tickUpper - width;
+      }
     }
 
     if (tickLower >= tickUpper)
@@ -715,7 +732,7 @@ export async function POST(req) {
     let sweepWarning = null;
     try {
       const wethRem = await readBal(WETH);
-      if (wethRem > 0n) {
+      if (wethRem > 0n && sideline !== 'weth') { // sideline WETH : le résidu est de la poussière, on ne la vend pas
         await ensureAllowance(wallet, provider, WETH, METAROUTER, wethRem);
         const minSweep = wethRem * BigInt(Math.round(poolPrice * 1e6)) / (10n ** 18n) * 970n / 1000n;
         const txSweep = await metarouterSwapExactIn({ pool: POOL, tokenIn: WETH, amountInRaw: wethRem, minAmountOutRaw: minSweep, wallet });
