@@ -320,7 +320,7 @@ export default function ProfilePage() {
                 )}
               </>
             )}
-            {pos2 && pos2.map((p, i) => <PositionCard key={p.tokenId} pos={p} showFeePercent showCollect poolNum={2} usdcWallet={i === 0 ? usdcWallet2 : null} wethWallet={i === 0 ? wethWallet2 : null} wethWalletUSD={i === 0 ? wethWalletUSD2 : null} ethWallet={i === 0 ? ethWallet2 : null} ethWalletUSD={i === 0 ? ethWalletUSD2 : null} aeroWallet={i === 0 ? aeroWallet2 : null} aeroWalletUSD={i === 0 ? aeroWalletUSD2 : null} edgeStreak={edgeStreak2} oorCount={oorCount2} oorLow={oorLow2} wethRatio={wethRatio2} openingDelta={delta2} openingTotal={openingTotal2} openingLp={openingLp2} aeroClockResetAt={aeroClockResetAt2} />)}
+            {pos2 && pos2.map((p, i) => <PositionCard key={p.tokenId} pos={p} showFeePercent showCollect poolNum={2} usdcWallet={i === 0 ? usdcWallet2 : null} wethWallet={i === 0 ? wethWallet2 : null} wethWalletUSD={i === 0 ? wethWalletUSD2 : null} ethWallet={i === 0 ? ethWallet2 : null} ethWalletUSD={i === 0 ? ethWalletUSD2 : null} aeroWallet={i === 0 ? aeroWallet2 : null} aeroWalletUSD={i === 0 ? aeroWalletUSD2 : null} edgeStreak={sideline2 ? { zone: null, count: 0 } : edgeStreak2} oorCount={sideline2 ? 0 : oorCount2} oorLow={sideline2 ? false : oorLow2} wethRatio={sideline2 ? null : wethRatio2} openingDelta={delta2} openingTotal={openingTotal2} openingLp={openingLp2} aeroClockResetAt={aeroClockResetAt2} />)}
           </>
         );
       })()}
