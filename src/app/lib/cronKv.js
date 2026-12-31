@@ -82,7 +82,7 @@ export const HIGH_BLOCK = {
   KEY:             "p2_high_block",   // état « réouverture bloquée » { since, swapped }
   MIN_H:           1,                 // attente minimale avant toute reprise
   CALM_MIN:        60,                // minutes prises pour mesurer le calme (affichage uniquement)
-  MAX_H:           6,                 // garde-fou : reprise forcée au bout de 6h même sans calme
+  MAX_H:           3,                 // garde-fou : reprise forcée au bout de 3h même sans calme (31/12 : 6h → 3h, simulation légèrement meilleure)
   NO_NEW_HIGH_MIN: 60,                // reprise quand le plus haut depuis le blocage date de plus de 60 min
   STOP_PCT:        2,                 // filet de sécurité (14/12) : tout le WETH repasse en USDC si le prix tombe de 2 % sous le plus haut depuis la sortie haute ; la reprise suit ensuite les règles habituelles
 };
