@@ -186,6 +186,23 @@ export default function ProfilePage() {
                     {sideline2.lower != null && sideline2.upper != null ? ` · range ${Number(sideline2.lower).toFixed(2)} – ${Number(sideline2.upper).toFixed(2)}` : ""}
                     {ethPrice2 ? ` · ETH $${parseFloat(ethPrice2).toFixed(2)}` : ""}
                   </div>
+                  {(() => {
+                    const px = ethPrice2 ? parseFloat(ethPrice2) : null;
+                    const lo = sideline2.lower != null ? Number(sideline2.lower) : null;
+                    const hi = sideline2.upper != null ? Number(sideline2.upper) : null;
+                    const leftMin = sideline2.since ? Math.max(0, Math.round(sideline2.maxH * 60 - (Date.now() - sideline2.since) / 60000)) : null;
+                    const where = (px && lo != null && hi != null)
+                      ? (px < lo ? `prix EN DESSOUS du range (${(lo - px).toFixed(2)} $ sous la borne basse)`
+                        : px > hi ? `prix AU-DESSUS du range (${(px - hi).toFixed(2)} $ au-dessus de la borne haute)`
+                        : "prix DANS le range (position en cours de conversion)")
+                      : null;
+                    return (
+                      <div style={{ fontWeight: 700 }}>
+                        {where ?? "position du prix inconnue"}
+                        {leftMin !== null ? ` · timeout dans ${Math.floor(leftMin / 60)} h ${String(leftMin % 60).padStart(2, "0")} min` : ""}
+                      </div>
+                    );
+                  })()}
                   <div>
                     Fin : quand le prix {sideline2.side === "weth" ? "dépasse la borne haute" : "passe sous la borne basse"} (capital converti) ou après {sideline2.maxH} h — puis fermeture et réouverture 50/50.
                   </div>
